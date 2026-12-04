@@ -1,0 +1,70 @@
+name: Publish roedatboat packages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: pages
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y dpkg-dev bzip2
+      - name: Build flat package source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir _site
+          mkdir _site/debs
+          shopt -s nullglob
+          files=(*.deb debs/*.deb)
+          [[ ! -L debs ]]
+          for file in "${files[@]}"; do
+            name=${file##*/}
+            [[ -f "$file" && ! -L "$file" && ! -e "_site/debs/$name" ]]
+            [[ "$name" =~ ^[a-zA-Z0-9._+~-]+$ ]] || { echo 'Use simple filenames without spaces.'; exit 1; }
+            cp -- "$file" "_site/debs/$name"
+          done
+          cd _site
+          dpkg-scanpackages --multiversion debs /dev/null > Packages
+          count=$(grep -c '^Package: ' Packages || true)
+          [[ "$count" == "${#files[@]}" ]]
+          gzip -n9c Packages > Packages.gz
+          bzip2 -9c Packages > Packages.bz2
+          {
+            echo 'Origin: roedatboat'
+            echo 'Label: roedatboat'
+            echo 'Suite: stable'
+            echo 'Codename: stable'
+            echo 'Description: roedatboat iOS tweaks'
+            echo "Date: $(LC_ALL=C date -Ru)"
+            for pair in MD5Sum:md5sum SHA1:sha1sum SHA256:sha256sum; do
+              echo "${pair%:*}:"
+              for f in Packages Packages.gz Packages.bz2; do
+                hash=$("${pair#*:}" "$f")
+                printf ' %s %s %s\n' "${hash%% *}" "$(stat -c%s "$f")" "$f"
+              done
+            done
+          } > Release
+          echo "<!doctype html><title>roedatboat</title><h1>roedatboat</h1><p>Packages available: $count</p><p>Add this page's URL in Cydia or Melder.</p>" > index.html
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: publish
