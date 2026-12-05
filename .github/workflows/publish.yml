@@ -23,6 +23,13 @@ jobs:
           mkdir _site
           mkdir _site/debs
           shopt -s nullglob
+          # Reassemble MC6, split to fit the browser upload limit.
+          mc=com.samcejko.kostka_0.0.4_iphoneos-arm.deb
+          if [[ -f "$mc.001" || -f "$mc.002" ]]; then
+            [[ ! -e "$mc" && ! -L "$mc" ]]
+            cat "$mc.001" "$mc.002" > "$mc"
+            echo "168994ff89d73b8bb8c6ee99d6bc23cbcc93addcb9b223c5bf66d3cbe9eb0d34  $mc" | sha256sum -c -
+          fi
           files=(*.deb debs/*.deb)
           [[ ! -L debs ]]
           for file in "${files[@]}"; do
